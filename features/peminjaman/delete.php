@@ -1,0 +1,2 @@
+<?php
+require dirname(__DIR__,2).'/config.php';require_admin();if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);exit('Metode tidak diizinkan.');}check_csrf();try{$s=db()->prepare("DELETE FROM peminjaman WHERE id_peminjaman=? AND status IN ('menunggu','ditolak')");$s->execute([(int)($_POST['id']??0)]);flash($s->rowCount()?'Pengajuan berhasil dihapus.':'Pengajuan tidak bisa dihapus karena sudah diproses.');}catch(Throwable $e){flash('Pengajuan gagal dihapus.');}header('Location: index.php');exit;

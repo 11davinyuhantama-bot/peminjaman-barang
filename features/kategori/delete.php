@@ -1,0 +1,2 @@
+<?php
+require dirname(__DIR__,2).'/config.php';require_admin();if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);exit('Metode tidak diizinkan.');}check_csrf();try{$s=db()->prepare('DELETE FROM kategori WHERE id_kategori=?');$s->execute([(int)($_POST['id']??0)]);flash($s->rowCount()?'Kategori berhasil dihapus.':'Kategori tidak ditemukan.');}catch(Throwable $e){flash('Kategori tidak dapat dihapus karena masih digunakan oleh barang.');}header('Location: index.php');exit;
