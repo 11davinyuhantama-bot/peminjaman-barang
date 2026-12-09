@@ -1,9 +1,7 @@
 <?php
 declare(strict_types=1);
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
+require_once __DIR__ . '/auth.php';
 
 const DB_HOST = '127.0.0.1';
 const DB_NAME = 'db_peminjaman_barang';
@@ -26,15 +24,6 @@ function db(): PDO
 function e(mixed $value): string
 {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-}
-
-function require_admin(): void
-{
-    if (empty($_SESSION['admin'])) {
-        $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'] ?? '/peminjaman_barang/dashboard.php';
-        header('Location: /peminjaman_barang/index.php');
-        exit;
-    }
 }
 
 function rupiah(mixed $value): string
@@ -131,7 +120,7 @@ function require_asset_schema(): void
 {
     if (asset_schema_ready()) return;
     http_response_code(503);
-    echo '<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Database perlu diperbarui</title><link rel="stylesheet" href="/peminjaman_barang/assets/style.css"><body class="scan-page"><main class="scan-card"><a class="brand" href="/peminjaman_barang/dashboard.php"><span class="brand-mark">✳</span> inventara</a><div class="alert">Database barang belum memiliki kolom dan tabel yang dibutuhkan untuk foto, lokasi, tahun perolehan, serta kode unik setiap unit.</div><h1>Jalankan migrasi database</h1><p>Di phpMyAdmin, pilih <strong>db_peminjaman_barang</strong>, buka tab <strong>SQL</strong>, lalu jalankan file <code>database/upgrade_asset_labels.sql</code> dan <code>database/upgrade_unit_codes.sql</code> dari folder proyek. Jalankan masing-masing satu kali, kemudian muat ulang halaman.</p><a class="button button-primary" href="/peminjaman_barang/dashboard.php">Kembali ke dashboard</a></main></body></html>';
+    echo '<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Database perlu diperbarui</title><link rel="stylesheet" href="/peminjaman_barang/assets/style.css"><body class="scan-page"><main class="scan-card"><a class="brand" href="/peminjaman_barang/admin/index.php"><span class="brand-mark">✳</span> inventara</a><div class="alert">Database barang belum memiliki kolom dan tabel yang dibutuhkan untuk foto, lokasi, tahun perolehan, serta kode unik setiap unit.</div><h1>Jalankan migrasi database</h1><p>Di phpMyAdmin, pilih <strong>db_peminjaman_barang</strong>, buka tab <strong>SQL</strong>, lalu jalankan file <code>database/upgrade_asset_labels.sql</code> dan <code>database/upgrade_unit_codes.sql</code> dari folder proyek. Jalankan masing-masing satu kali, kemudian muat ulang halaman.</p><a class="button button-primary" href="/peminjaman_barang/admin/index.php">Kembali ke dashboard</a></main></body></html>';
     exit;
 }
 
@@ -159,18 +148,34 @@ function flash(string $message = ''): ?string
 
 function feature_start(string $title, string $active): void
 {
-    require_admin();
-    $menus = ['dashboard'=>'Dashboard','barang'=>'Data Barang','kategori'=>'Kategori','peminjaman'=>'Peminjaman','pengembalian'=>'Pengembalian','pengguna'=>'Pengguna','laporan'=>'Laporan'];
-    $icons = ['dashboard'=>'◫','barang'=>'▦','kategori'=>'◇','peminjaman'=>'⇄','pengembalian'=>'↩','pengguna'=>'♙','laporan'=>'▤'];
-    $name = $_SESSION['admin']['nama'] ?? 'Administrator';
+    $role = $_SESSION['admin']['role'] ?? 'admin';
+    if ($role === 'peminjam') require_student(); else require_staff();
+    $menus = match ($role) {
+        'admin' => ['dashboard'=>'Dashboard','barang'=>'Data Barang','kategori'=>'Kategori','peminjaman'=>'Peminjaman','pengembalian'=>'Pengembalian','pengguna'=>'Pengguna','aktivitas'=>'Log Aktivitas','laporan'=>'Laporan','backup'=>'Backup / Restore'],
+        'petugas' => ['dashboard'=>'Beranda Petugas','barang'=>'Data Barang','peminjaman'=>'Peminjaman','pengembalian'=>'Pengembalian','laporan'=>'Laporan'],
+        default => ['dashboard'=>'Beranda Siswa','katalog'=>'Katalog Barang','ajukan'=>'Ajukan Peminjaman','riwayat'=>'Riwayat Saya'],
+    };
+    if (!isset($menus[$active])) {
+        header('Location: '.match ($role) {'admin'=>'/peminjaman_barang/admin/index.php','petugas'=>'/peminjaman_barang/petugas/index.php',default=>'/peminjaman_barang/siswa/index.php'});
+        exit;
+    }
+    $icons = ['dashboard'=>'◫','barang'=>'▦','kategori'=>'◇','peminjaman'=>'⇄','pengembalian'=>'↩','pengguna'=>'♙','aktivitas'=>'◷','laporan'=>'▤','backup'=>'⇧','katalog'=>'▦','ajukan'=>'＋','riwayat'=>'▤'];
+    $name = $_SESSION['admin']['nama'] ?? ($role === 'peminjam' ? 'Siswa' : 'Pengguna');
     $pending = (int)db()->query("SELECT COUNT(*) FROM peminjaman WHERE status='menunggu'")->fetchColumn();
     echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'.e($title).' · Inventara</title><link rel="stylesheet" href="/peminjaman_barang/assets/style.css"></head><body class="app-page">';
-    echo '<aside class="sidebar"><a class="brand" href="/peminjaman_barang/dashboard.php"><span class="brand-mark">✳</span> inventara</a><div class="workspace"><span class="workspace-icon">S</span><span><strong>SMK PGRI 2 Ponorogo</strong><small>Admin workspace</small></span><span class="chevron">⌄</span></div><span class="nav-label">MENU UTAMA</span><nav class="nav-list">';
+    $home = match ($role) {'admin'=>'/peminjaman_barang/admin/index.php','petugas'=>'/peminjaman_barang/petugas/index.php',default=>'/peminjaman_barang/siswa/index.php'};
+    $roleLabel = match ($role) {'admin'=>'Administrator','petugas'=>'Petugas',default=>'Siswa'};
+    $workspaceLabel = match ($role) {'admin'=>'Admin workspace','petugas'=>'Petugas workspace',default=>'Siswa workspace'};
+    echo '<aside class="sidebar"><a class="brand" href="'.$home.'"><span class="brand-mark">✳</span> inventara</a><div class="workspace"><span class="workspace-icon">S</span><span><strong>SMK PGRI 2 Ponorogo</strong><small>'.e($workspaceLabel).'</small></span><span class="chevron">⌄</span></div><span class="nav-label">MENU UTAMA</span><nav class="nav-list">';
     foreach ($menus as $key=>$label) {
-        $href = $key === 'dashboard' ? '/peminjaman_barang/dashboard.php' : '/peminjaman_barang/features/'.$key.'/index.php';
+        $href = match ($role) {
+            'admin' => match ($key) {'dashboard'=>$home,'barang'=>'/peminjaman_barang/petugas/barang/index.php','peminjaman'=>'/peminjaman_barang/petugas/peminjaman/index.php','pengembalian'=>'/peminjaman_barang/petugas/pengembalian/index.php','laporan'=>'/peminjaman_barang/petugas/laporan/index.php','backup'=>'/peminjaman_barang/admin/backup/index.php',default=>'/peminjaman_barang/admin/'.$key.'/index.php'},
+            'petugas' => $key === 'dashboard' ? $home : '/peminjaman_barang/petugas/'.$key.'/index.php',
+            default => match ($key) {'dashboard'=>$home,'katalog'=>'/peminjaman_barang/siswa/katalog.php','ajukan'=>'/peminjaman_barang/siswa/ajukan.php',default=>'/peminjaman_barang/siswa/riwayat.php'},
+        };
         echo '<a class="nav-link '.($active===$key?'active':'').'" href="'.$href.'"><span class="nav-icon">'.$icons[$key].'</span>'.e($label).($key==='peminjaman'&&$pending?'<span class="nav-count">'.$pending.'</span>':'').'</a>';
     }
-    echo '</nav><div class="sidebar-bottom"><div class="help-card"><span class="help-icon">✦</span><strong>Butuh bantuan?</strong><p>Hubungi pengelola sistem jika ada kendala.</p><a href="mailto:admin@example.com">Hubungi admin <span>↗</span></a></div><a class="profile" href="/peminjaman_barang/logout.php"><span class="avatar">'.e(strtoupper(substr($name,0,1))).'</span><span class="profile-info"><strong>'.e($name).'</strong><small>Administrator · Keluar</small></span><span class="profile-menu">↗</span></a></div></aside>';
+    echo '</nav><div class="sidebar-bottom"><div class="help-card"><span class="help-icon">✦</span><strong>Butuh bantuan?</strong><p>Hubungi pengelola sistem jika ada kendala.</p><a href="mailto:admin@example.com">Hubungi admin <span>↗</span></a></div><a class="profile" href="/peminjaman_barang/logout.php"><span class="avatar">'.e(strtoupper(substr($name,0,1))).'</span><span class="profile-info"><strong>'.e($name).'</strong><small>'.e($roleLabel).' · Keluar</small></span><span class="profile-menu">↗</span></a></div></aside>';
     echo '<main class="main-area"><header class="topbar"><div class="breadcrumb"><span>Workspace</span><b>/</b><strong>'.e($title).'</strong></div><div class="top-actions"><span class="top-date">'.date('d M Y').'</span><a class="avatar avatar-small" href="/peminjaman_barang/logout.php" title="Keluar">'.e(strtoupper(substr($name,0,1))).'</a></div></header><section class="content"><div class="welcome-row"><div><span class="eyebrow">SISTEM INVENTARIS SEKOLAH</span><h1>'.e($title).'</h1><p>Kelola data '.e(strtolower($title)).' sekolah.</p></div></div>';
     if ($message = flash()) echo '<div class="alert success">'.e($message).'</div>';
 }
